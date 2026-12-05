@@ -1,3 +1,4 @@
+import { type GitHubIssuesConfig } from "./github-issues.js";
 import { type WardManifest, type AuthorityEnvelope, type EffectObserverPolicy } from "@aristotle/execution-control-runtime";
 export interface HostedBoundaryConfig {
     port: number;
@@ -12,6 +13,7 @@ export interface HostedBoundaryConfig {
         port: number;
         token: string;
     };
+    githubIssues?: GitHubIssuesConfig;
 }
 /** Optional hosted instance of the existing boundary, on the kernel's durable disk.
  * No default authority or ephemeral key is created when configuration is absent. */

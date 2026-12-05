@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import path from "node:path";
+import { githubIssuesIntegration, type GitHubIssuesConfig } from "./github-issues.js";
 import {
   createEd25519Signer, createExecutionControlRuntimeServer, CredentialBroker,
   SqliteEffectStore, assertValidWardManifest, assertValidAuthorityEnvelope,
@@ -17,6 +18,7 @@ export interface HostedBoundaryConfig {
   envelope: AuthorityEnvelope;
   /** Optional local receipt receiver, restricted to release-verification effects. */
   verificationReceiver?: { port: number; token: string };
+  githubIssues?: GitHubIssuesConfig;
 }
 
 const listen = (server: Server, port: number, host: string) => new Promise<void>((resolve, reject) => {
@@ -39,6 +41,11 @@ export async function startHostedBoundary(raw: string | undefined, isHalted: () 
   if (config.envelope.ward_id !== config.ward.ward_id) throw new Error("HOSTED_BOUNDARY_WARD_MISMATCH");
   mkdirSync(config.dataDir, { recursive: true });
   const signer = createEd25519Signer({ privateKeyPem: config.privateKeyPem });
+  const github = config.githubIssues ? githubIssuesIntegration(config.githubIssues, signer) : undefined;
+  const observerPolicy = github ? { ...config.observerPolicy,
+    trustedObservers: { ...config.observerPolicy.trustedObservers, [github.observerKeyId]: signer.public_key_pem },
+    allowedMethods: [...new Set([...config.observerPolicy.allowedMethods, "github-issue-readback"])]
+  } : config.observerPolicy;
   const store = new SqliteEffectStore(path.join(config.dataDir, "effects.sqlite"), signer);
   let receiver: Server | undefined;
   let runtime: Server | undefined;
@@ -76,14 +83,18 @@ export async function startHostedBoundary(raw: string | undefined, isHalted: () 
     runtime = createExecutionControlRuntimeServer({
       ward: config.ward, authorityEnvelope: config.envelope, signer,
       ledgerPath: path.join(config.dataDir, "admission.jsonl"), effectStore: store,
-      effectObserverPolicy: config.observerPolicy,
+      effectObserverPolicy: observerPolicy,
+      integrations: github ? { "github-issues": github.integration } : undefined,
       operators: [{ token: config.operatorToken, role: "operator", subject: "operator:hosted-console" }],
       budgetStatePath: path.join(config.dataDir, "budgets.json"),
       approvalStatePath: path.join(config.dataDir, "approvals.json"),
       conflictInboxPath: path.join(config.dataDir, "conflicts.json"),
       revocationListPath: path.join(config.dataDir, "revocations.json"),
       killSwitchPath: path.join(config.dataDir, "HALT"), isHalted,
-      broker: probe ? new CredentialBroker([{ target_prefix: target!, header: "Authorization", value: probe.token, scheme: "Bearer" }]) : undefined,
+      broker: new CredentialBroker([
+        ...(probe ? [{ target_prefix: target!, header: "Authorization", value: probe.token, scheme: "Bearer" }] : []),
+        ...(github?.rules ?? [])
+      ]),
       proxyTimeoutMs: 15000, logFormat: "json"
     }).server;
     await listen(runtime, config.port, "0.0.0.0");
