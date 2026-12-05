@@ -39,30 +39,17 @@
     footer { padding:42px 0 64px; color:var(--quiet); font-size:13px; }
     @media (max-width:850px) { nav,.grid { grid-template-columns:1fr; flex-direction:column; align-items:flex-start; } }
   </style>
-</head>
+<link rel="stylesheet" href="/assets/supporting-v2.css?v=3"></head>
 <body>
-  <header>
-    <div class="wrap">
-      <nav aria-label="Primary">
-        <a href="/" class="brand">aristotle<span>.</span>os</a>
-        <div class="links">
-          <a href="/start/">Start Here</a>
-          <a href="/aristotleos/">AristotleOS</a>
-          <a href="/review/">Reviewer Packet</a>
-          <a href="/research/">Research</a>
-          <a href="https://github.com/AristotleAgentic/AristotleOS/tree/harden/production-contracts/extracted" target="_blank" rel="noopener">GitHub</a>
-        </div>
-      </nav>
-    </div>
-  </header>
-  <main>
+  <a class="skip" href="#main">Skip to content</a><header class="site-header"><div class="wrap navigation"><a class="brand" href="/" aria-label="Aristotle Agentic home"><svg viewBox="0 0 32 38" aria-hidden="true"><path d="M2 35 16 3l14 32M7 25h18M11 16h10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>Aristotle Agentic</span></a><nav class="nav-desktop" aria-label="Primary"><a href="/aristotleos/">The system</a><a href="/#evidence">Evidence</a><a href="/research/">Research</a><a href="/about/">The institute</a><a class="nav-cta" href="/#involve">Discuss a pilot</a></nav><details class="mobile-menu"><summary>Menu</summary><nav aria-label="Mobile navigation"><a href="/aristotleos/">The system</a><a href="/#evidence">Evidence</a><a href="/research/">Research</a><a href="/about/">The institute</a><a class="nav-cta" href="/#involve">Discuss a pilot</a></nav></details></div></header>
+  <main id="main">
     <section class="hero">
       <div class="wrap">
         <div class="eyebrow">Quickstart</div>
         <h1>Verify the warrant layer in one local run.</h1>
         <p class="lede">The fastest AristotleOS proof is the reviewer flow: 18 checks covering Commit Gate decisions, public Warrant verification, a 40-asset swarm partition scenario, and replay artifact equality.</p>
         <div class="cta-row">
-          <a href="https://github.com/AristotleAgentic/AristotleOS/tree/harden/production-contracts/extracted" target="_blank" rel="noopener" class="button primary">Open GitHub</a>
+          <a href="https://github.com/AristotleAgentic/AristotleOS/tree/main/extracted" target="_blank" rel="noopener" class="button primary">Open GitHub</a>
           <a href="https://aristotle-console.onrender.com/public" target="_blank" rel="noopener" class="button">Try public demo</a>
         </div>
       </div>
@@ -70,7 +57,7 @@
     <section>
       <div class="wrap grid">
         <h2>Run it.</h2>
-        <pre><span class="prompt">$</span> git clone -b harden/production-contracts https://github.com/AristotleAgentic/AristotleOS
+        <pre><span class="prompt">$</span> git clone -b main https://github.com/AristotleAgentic/AristotleOS
 <span class="prompt">$</span> cd AristotleOS/extracted
 <span class="prompt">$</span> corepack pnpm@10.32.1 install
 <span class="prompt">$</span> pnpm reviewer:verify
