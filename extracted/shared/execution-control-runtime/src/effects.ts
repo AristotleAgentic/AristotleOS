@@ -212,6 +212,8 @@ export class SqliteEffectStore implements LedgerBackend {
   }
 
   get(attemptId: string): EffectAttempt { return this.load(attemptId).attempt; }
+  /** Redacted admitted action and receipt bindings for deployment-owned observers. */
+  action(attemptId: string): CanonicalActionInput { return structuredClone(this.load(attemptId).context.action); }
 
   list(): EffectAttempt[] {
     return this.db.prepare("SELECT json FROM effect_attempts ORDER BY seq DESC").all()
@@ -271,7 +273,10 @@ export class SqliteEffectStore implements LedgerBackend {
       ward: { ...input.ward },
       action: { action_id: input.action.action_id, ward_id: input.action.ward_id, subject: input.action.subject,
         action_type: input.action.action_type, target: input.action.target, requested_at: input.action.requested_at,
-        request_id: input.action.request_id, params: {} },
+        request_id: input.action.request_id, params: {
+          ...(input.action.params.body !== undefined ? { body_hash: sha256(stableStringify(input.action.params.body)) } : {}),
+          ...(typeof input.action.params.provider_resource_id === "number" ? { provider_resource_id: input.action.params.provider_resource_id } : {})
+        } },
       decision: { decision: "ALLOW", reason_codes: input.admission.reason_codes, canonical_action_hash: hash,
         authority_envelope_id: input.warrant.authority_envelope_id, policy_version: input.admission.policy_version,
         runtime_register_snapshot: {} },

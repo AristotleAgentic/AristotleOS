@@ -3,7 +3,8 @@ import { Badge, Panel } from "./primitives.js";
 import { isPublicDemoMode } from "./publicMode.js";
 import type { EffectAttempt } from "../../../../shared/execution-control-runtime/src/effects.js";
 
-type Snapshot = { items: EffectAttempt[]; reconciliation_enabled: boolean; allowed_methods: string[] };
+type Snapshot = { items: EffectAttempt[]; reconciliation_enabled: boolean; allowed_methods: string[];
+  integrations?: { id: string; label: string; available: boolean }[]; observable_attempt_ids?: string[] };
 const BASE = "/v1/execution-control/effects";
 const unresolved = (a: EffectAttempt) => !["CONFIRMED_EFFECT", "CONFIRMED_NO_EFFECT"].includes(a.state);
 const labels: Record<EffectAttempt["state"], string> = {
@@ -75,9 +76,20 @@ export function ActionOutcomesConsole() {
     } catch (e) { setMessage(`Export failed: ${String(e)}`); }
     finally { setBusy(false); }
   }
+  async function observeProvider() {
+    if (!selected) return;
+    setBusy(true); setMessage("");
+    try {
+      const result = await request<{ attempt: EffectAttempt; message?: string }>(BASE + "/observe", { attempt_id: selected.attempt_id });
+      await refresh();
+      setMessage(result.message ?? "Provider evidence verified and recorded. No action was dispatched.");
+    } catch (e) { setMessage(`Provider check failed: ${String(e)}. Outcome remains unresolved; do not retry.`); }
+    finally { setBusy(false); }
+  }
   return <div className="ac-grid" style={{ gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
     <Panel title="Action outcomes" right={<Badge tone="amber">{snapshot ? snapshot.items.filter(unresolved).length : "—"} unresolved</Badge>}>
       <p>Authorization permits an attempt. Only trusted outcome evidence confirms what happened.</p>
+      {snapshot?.integrations?.map(i => <p key={i.id}>{i.label}: {i.available ? "Connected" : "Unavailable: credential or operator access required"}</p>)}
       {demo ? <p role="status">Live action outcomes are unavailable in the public demo. Connect an authenticated operator console.</p> : <>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           <label>Show <select aria-label="Outcome filter" value={filter} onChange={e => setFilter(e.target.value)}><option value="unresolved">Unresolved</option><option value="all">All attempts</option></select></label>
@@ -104,6 +116,7 @@ export function ActionOutcomesConsole() {
       </dl>
       <p>Warrant consumed permanently. No retry is performed by this view.</p>
       {unresolved(selected) && <>
+        {snapshot?.observable_attempt_ids?.includes(selected.attempt_id) && <p><button className="ac-btn" disabled={busy} onClick={() => void observeProvider()}>Check provider outcome</button></p>}
         <label htmlFor="effect-observation">Signed observer evidence (JSON)</label>
         <textarea id="effect-observation" value={observation} onChange={e => setObservation(e.target.value)} rows={10}
           disabled={!snapshot?.reconciliation_enabled || busy} spellCheck={false}
