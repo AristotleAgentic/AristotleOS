@@ -28,3 +28,9 @@ The provider observer runs in the kernel and shares its signing trust root. It i
 Verification covers lost replies, duplicate prevention, restart persistence of redacted receipt bindings, role checks, halt enforcement, immutable repository scope, provider readback, both signed chains, and desktop/mobile operator controls. Live verification additionally requires a provisioned GitHub credential and creates/closes a clearly labeled test issue.
 
 GitHub API contract: https://docs.github.com/en/rest/issues/issues
+
+## Operator issue controls
+
+In **Action outcomes**, use **GitHub issue actions** to create an issue with a title and optional body, or close an open issue by number. Both forms call the existing authenticated governed proxy; repository, credentials, and authority remain server-owned. A transport receipt provides an issue link but does not confirm success. Select **Review submitted attempt**, then **Check provider outcome** to confirm the persisted result.
+
+The browser saves only the operation reference and optional issue number before sending, so a lost response can be recovered after reload. Submission is never automatically repeated. Until evidence settles, starting a different action requires explicit acknowledgment that it is not a retry. Issue text and credentials are not saved in browser storage. Public demos expose no forms; unavailable integrations and non-operator access disable them.
