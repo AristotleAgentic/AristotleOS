@@ -629,6 +629,10 @@ Commands:
   demo payments        Run the flagship payments scenario
   doctor               Check local developer prerequisites
 
+Action outcomes (run / execution-control serve):
+  --effect-observers <file.json>      Trusted Ed25519 observers and allowed methods. Env: ARISTOTLE_EFFECT_OBSERVERS
+  --proxy-timeout-ms <milliseconds>   Transport deadline, 1..300000; default 30000. Timeout remains uncertain.
+
 Operator access control (run / execution-control serve):
   --api-key <key>                     Single full-access (admin) key. Env: ARISTOTLE_OPERATOR_API_KEY
   --operator <role:token[:subject]>   Role-scoped token (viewer|operator|admin). Repeatable. Env: ARISTOTLE_OPERATORS
@@ -745,6 +749,11 @@ Keep the private key secret. The public key and key_id can be shared so others c
         logFormat,
         ledger,
         asyncLedger,
+        effectObserverPolicy: (() => {
+          const file = optionValue(runArgs, "--effect-observers") ?? process.env.ARISTOTLE_EFFECT_OBSERVERS;
+          return file ? JSON.parse(readFileSync(path.resolve(cwd, file), "utf8")) : undefined;
+        })(),
+        proxyTimeoutMs: Number(optionValue(runArgs, "--proxy-timeout-ms") ?? "30000"),
         auditSink: optionValue(runArgs, "--audit-sink") ?? process.env.ARISTOTLE_AUDIT_SINK
       });
       await new Promise<void>((resolve) => server.listen(config.port, "127.0.0.1", resolve));
@@ -1080,6 +1089,11 @@ evidence_bundle=${evidenceOut ?? "not requested"}
         logFormat,
         ledger,
         asyncLedger,
+        effectObserverPolicy: (() => {
+          const file = optionValue(rest, "--effect-observers") ?? process.env.ARISTOTLE_EFFECT_OBSERVERS;
+          return file ? JSON.parse(readFileSync(path.resolve(cwd, file), "utf8")) : undefined;
+        })(),
+        proxyTimeoutMs: Number(optionValue(rest, "--proxy-timeout-ms") ?? "30000"),
         auditSink: optionValue(rest, "--audit-sink") ?? process.env.ARISTOTLE_AUDIT_SINK
       });
       await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));

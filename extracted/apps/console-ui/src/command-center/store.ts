@@ -48,6 +48,7 @@ export type SectionId =
   | "title"
   | "verticals"
   | "vertical-detail"
+  | "outcomes"
   | "conflicts"
   | "adoption"
   | "failure"

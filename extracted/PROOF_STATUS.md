@@ -43,6 +43,9 @@ Statuses
 | Reconciliation requires pinned observer evidence and does not dispatch | `effects.ts::reconcile` + `effects.test.ts` observation rejection and no-effect tests | PROVEN_BY_TEST | Observer truth, settled finality and independent trust configuration remain assumptions. |
 | Offline effect verification distinguishes invalid, unresolved and anchored confirmed evidence | `effects.ts::verifyEffectEvidence` + `effects.test.ts` + CLI verifier tests | PROVEN_BY_TEST | Effect chain is separate from admission GEL. Independent anchor and keys are required; signatures alone do not prove physical truth or absence of hidden execution. |
 | HTTP redirects, credential prefix lookalikes and method substitution cannot reuse the original action's authority | `effects.test.ts` redirect, destination and method tests | PROVEN_BY_TEST | DNS rebinding and direct actuator/credential access require deployment isolation. |
+| Authenticated HTTP outcome workflow preserves uncertainty, survives restart, and attributes signed reconciliation | `effects.test.ts` authenticated workflow, deadline, no-effect API, and access-control tests | PROVEN_BY_TEST | Local SQLite scope; observer truth and dispatcher fencing remain deployment assumptions. |
+| Console presents live unresolved attempts and ingests observations without retry | `apps/console-ui/e2e/outcomes.spec.ts`; `server.security.test.mjs` dedicated boundary proxy test | PROVEN_BY_TEST | Browser interaction uses API fixtures; real runtime and server proxy are separately integration-tested. |
+| Local receiver lost-reply workflow is reproducible | `scripts/demo-action-workflow.mts` | DEMONSTRATED_BY_EXAMPLE | Test keys/receiver/checkpoint; no physical hardware or independent audit. |
 
 ## GEL (Governance Evidence Ledger)
 

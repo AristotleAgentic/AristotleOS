@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createPublicKey } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import {
@@ -50,6 +50,26 @@ export interface EffectEvent {
   event_id: string;
   attempt: EffectAttempt;
   observation?: EffectObservation;
+  actor?: import("./auth.js").Principal;
+}
+
+export interface EffectObserverPolicy {
+  trustedObservers: Record<string, string>;
+  allowedMethods: string[];
+  maxAgeMs?: number;
+}
+
+/** Deployment-owned policy, never supplied with an observation. */
+export function validateEffectObserverPolicy(value: unknown): EffectObserverPolicy {
+  const p = value as EffectObserverPolicy;
+  if (!p || !p.trustedObservers || typeof p.trustedObservers !== "object" || Array.isArray(p.trustedObservers) ||
+      !Object.keys(p.trustedObservers).length || !Array.isArray(p.allowedMethods) || !p.allowedMethods.length ||
+      p.allowedMethods.some(m => typeof m !== "string" || !m.trim()) ||
+      (p.maxAgeMs !== undefined && (!Number.isFinite(p.maxAgeMs) || p.maxAgeMs < 0))) throw new Error("EFFECT_POLICY_INVALID");
+  for (const [id, key] of Object.entries(p.trustedObservers)) {
+    if (!id.trim() || typeof key !== "string" || createPublicKey(key).asymmetricKeyType !== "ed25519") throw new Error("EFFECT_OBSERVER_KEY_INVALID");
+  }
+  return structuredClone(p);
 }
 
 interface Context {
@@ -128,7 +148,7 @@ function verifyEffectEvidenceUnchecked(records: GelRecord[], options: {
       if (!options.allowedMethods) return { status: "INDETERMINATE", reasons: ["EFFECT_OBSERVATION_POLICY_MISSING"] };
       if (obs.version !== "aristotle.effect-observation.v1" || !options.allowedMethods.includes(obs.method) || !/^[a-f0-9]{64}$/.test(obs.external_evidence_hash) ||
           !Number.isFinite(Date.parse(obs.observed_at)) || Date.parse(obs.observed_at) < Date.parse(attempt.started_at) || Date.parse(obs.observed_at) > Date.parse(attempt.updated_at) ||
-          obs.outcome === "CONFIRMED_NO_EFFECT" && previous?.state === "IN_FLIGHT") return { status: "FAIL", reasons: ["EFFECT_OBSERVATION_INVALID"] };
+          obs.outcome !== "CONFIRMED_EFFECT" && previous?.state === "IN_FLIGHT") return { status: "FAIL", reasons: ["EFFECT_OBSERVATION_INVALID"] };
       for (const field of ["operation_id", "attempt_id", "warrant_id", "authority_envelope_id", "canonical_action_hash", "ward_id", "subject", "target", "state_fingerprint"] as const) {
         if (obs[field] !== attempt[field]) return { status: "FAIL", reasons: ["EFFECT_OBSERVATION_BINDING_INVALID"] };
       }
@@ -193,6 +213,11 @@ export class SqliteEffectStore implements LedgerBackend {
 
   get(attemptId: string): EffectAttempt { return this.load(attemptId).attempt; }
 
+  list(): EffectAttempt[] {
+    return this.db.prepare("SELECT json FROM effect_attempts ORDER BY seq DESC").all()
+      .map(row => (JSON.parse(row.json) as Stored).attempt);
+  }
+
   private assertIntegrity(): void {
     const records = this.records();
     const result = verifyGelRecords(records);
@@ -210,10 +235,10 @@ export class SqliteEffectStore implements LedgerBackend {
     }
   }
 
-  private event(stored: Stored, observation?: EffectObservation): void {
+  private event(stored: Stored, observation?: EffectObservation, actor?: import("./auth.js").Principal): void {
     this.ledger.append({
       ...stored.context, now: stored.attempt.updated_at, signer: this.signer,
-      effect_event: { version: "aristotle.effect-event.v1", event_id: randomUUID(), attempt: stored.attempt, ...(observation ? { observation } : {}) }
+      effect_event: { version: "aristotle.effect-event.v1", event_id: randomUUID(), attempt: stored.attempt, ...(observation ? { observation } : {}), ...(actor ? { actor } : {}) }
     });
   }
 
@@ -283,7 +308,7 @@ export class SqliteEffectStore implements LedgerBackend {
    * Observer keys and methods are operator configuration, never request-supplied. */
   reconcile(observation: EffectObservation, options: {
     trustedObservers: Readonly<Record<string, string>>; allowedMethods: readonly string[];
-    now?: string; maxAgeMs?: number;
+    now?: string; maxAgeMs?: number; actor?: import("./auth.js").Principal;
   }): EffectAttempt {
     const now = options.now ?? new Date().toISOString();
     const nowMs = Date.parse(now), observedMs = Date.parse(observation.observed_at);
@@ -309,11 +334,11 @@ export class SqliteEffectStore implements LedgerBackend {
       if (["CONFIRMED_EFFECT", "CONFIRMED_NO_EFFECT"].includes(stored.attempt.state)) throw new Error("EFFECT_TERMINAL_CONFLICT");
       // Live dispatch may still commit later. Require the boundary to have
       // marked uncertainty after transport completion/failure before no-effect.
-      if (stored.attempt.state === "IN_FLIGHT" && observation.outcome === "CONFIRMED_NO_EFFECT") throw new Error("EFFECT_ATTEMPT_STILL_IN_FLIGHT");
+      if (stored.attempt.state === "IN_FLIGHT" && observation.outcome !== "CONFIRMED_EFFECT") throw new Error("EFFECT_ATTEMPT_STILL_IN_FLIGHT");
       stored.attempt = { ...stored.attempt, state: observation.outcome, updated_at: now };
       this.db.prepare("INSERT INTO effect_observations(id,material) VALUES (?,?)").run(observation.observation_id, material);
       this.db.prepare("UPDATE effect_attempts SET json=? WHERE attempt_id=?").run(JSON.stringify(stored), observation.attempt_id);
-      this.event(stored, observation);
+      this.event(stored, observation, options.actor);
       return stored.attempt;
     });
   }

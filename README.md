@@ -45,6 +45,11 @@ Secondary wedge:
 
 The implementation workspace currently lives under [`extracted/`](extracted/).
 
+Run `corepack pnpm demo:action-workflow` from `extracted/` for the lost-reply,
+uncertain-outcome and signed-reconciliation walkthrough. See the
+[operator workflow guide](extracted/docs/effect-accounting.md#complete-http-workflow-and-operator-console)
+for the authenticated **Action outcomes** console and runtime configuration.
+
 Licensing is designed for public review and collaboration: AristotleOS source
 code is licensed under MPL-2.0 unless a more specific package says otherwise,
 adapter and integration packages under `extracted/packages/*` may remain

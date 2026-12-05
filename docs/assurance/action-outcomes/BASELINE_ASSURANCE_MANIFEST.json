@@ -1,0 +1,53 @@
+{
+  "source_sha": "1c9b27ff936dbe5bb6a1f1f09d0bcea28cb3d18e",
+  "branch": "feat/action-outcome-workflow",
+  "scope": "HTTP effect lifecycle integration and operator outcomes view; architecture preserved",
+  "node_version": "v24.15.0",
+  "lockfile_sha256": "66feecd8742b3c9dc53e2f761b29dacb70107acfa5b14229c89b3a6101e7966d",
+  "baseline": {
+    "runtime_typecheck": "PASS",
+    "existing_effect_tests": {
+      "status": "PASS",
+      "passed": 21,
+      "command": "node --import tsx --test shared/execution-control-runtime/src/effects.test.ts",
+      "source": "unchanged source checkout at source_sha"
+    },
+    "full_repository_baseline": "NOT_RUN: increment is scoped to HTTP effects, CLI and console; no system-wide readiness claim"
+  },
+  "existing_architecture": [
+    "Ward and Authority Envelope evaluation",
+    "Commit Gate and signed Warrant",
+    "SQLite atomic operation ownership and nonce consumption",
+    "Separate signed effect GEL linked to admission hash",
+    "Trusted observer reconciliation",
+    "Existing React command center and protected console proxy"
+  ],
+  "environment_notes": [
+    "Offline package-manager install unavailable because corepack package was not cached and registry DNS was restricted. Existing installed dependencies reused via local junctions; lockfile unchanged.",
+    "Initial isolated test launch lacked workspace dependencies; resolved by linking installed dependencies.",
+    "Loopback tests needed sandbox escalation; executed successfully against local fixtures only."
+  ],
+  "untouched_original_worktree_untracked": [
+    "audit-after.json",
+    "extracted/apps/website/ui-prototype/",
+    "montana-pr-body.txt",
+    "pr-body.txt",
+    "redesign-pr-body.txt"
+  ],
+  "new_surfaces": [
+    "GET /v1/execution-control/effects",
+    "POST /v1/execution-control/effects/reconcile",
+    "GET /v1/execution-control/effects/evidence",
+    "CLI --effect-observers / --proxy-timeout-ms",
+    "Console Action outcomes section",
+    "CONSOLE_BOUNDARY_BASE_URL / CONSOLE_BOUNDARY_TOKEN",
+    "demo:action-workflow"
+  ],
+  "non_claims": [
+    "No production deployment",
+    "No physical hardware validation",
+    "No full multi-node/mesh revalidation",
+    "No independent security audit",
+    "No global exactly-once external effect guarantee"
+  ]
+}

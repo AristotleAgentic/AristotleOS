@@ -150,3 +150,14 @@ For each of these, see the relevant per-package test suite (`execution-control-r
 
 If your bar is "I want to see the substrate's correctness before I evaluate the integration work" — the reviewer flow proves that.
 If your bar is "I want to deploy this in production tomorrow" — this is not that.
+
+
+## HTTP outcome operator workflow
+
+The authenticated HTTP inventory/reconciliation/export and operator view are
+implemented; see `docs/effect-accounting.md`. They reuse the local SQLite effect
+chain and do not establish cross-host coordination, external exactly-once effects,
+or automatic crash fencing. Runtime roles cover the configured store. Console
+requests are attributed to its configured boundary credential. Observer truth,
+settled no-effect evidence, key custody, and independently anchored checkpoints
+remain deployment responsibilities. No UI operation force-clears uncertain work.
