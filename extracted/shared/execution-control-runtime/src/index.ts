@@ -45,7 +45,7 @@ import { type DegradationCondition, type WardCriticality, resolveFailMode } from
 import { type DegradationProbe, collectDegradation, ledgerUnavailableProbe } from "./degradation.js";
 import { BudgetGovernor, type BudgetPolicy, budgetPolicyFrom } from "./budget.js";
 import { ApprovalStore, dualControlPolicyFrom } from "./dual-control.js";
-import { SqliteEffectStore, type EffectEvent } from "./effects.js";
+import { SqliteEffectStore, validateEffectObserverPolicy, type EffectObserverPolicy, type EffectObservation, type EffectEvent } from "./effects.js";
 
 export * from "./proxy.js";
 export * from "./effects.js";
@@ -888,6 +888,8 @@ export interface VerifyEvidenceBundleOptions {
 export interface ExecutionControlRuntimeServerOptions {
   /** Shared local effect ownership; omitted uses a durable ledger-path sidecar. */
   effectStore?: SqliteEffectStore;
+  effectObserverPolicy?: EffectObserverPolicy;
+  proxyTimeoutMs?: number;
   ward: WardManifest;
   authorityEnvelope: AuthorityEnvelope;
   ledgerPath: string;
@@ -3541,6 +3543,15 @@ export function executionControlOpenApiSpec() {
           }
         }
       },
+      "/v1/execution-control/effects": {
+        get: { summary: "Authenticated attempt inventory; admission is distinct from external effect", responses: { "200": { description: "Durable attempts and reconciliation availability" }, "401": { description: "Authentication required" } } }
+      },
+      "/v1/execution-control/effects/reconcile": {
+        post: { summary: "Operator submits a signed observation under server-configured trust; never dispatches", responses: { "200": { description: "Observation accepted" }, "403": { description: "Operator role required" }, "409": { description: "Evidence rejected or observer policy unavailable" } } }
+      },
+      "/v1/execution-control/effects/evidence": {
+        get: { summary: "Export separate effect and admission chains; checkpoint requires independent anchoring", responses: { "200": { description: "Evidence export" } } }
+      },
       "/v1/execution-control/proxy": {
         post: {
           summary: "Evaluate a governed action and forward it downstream only on ALLOW (credentials brokered server-side)",
@@ -3714,6 +3725,8 @@ export function executionControlOpenApiSpec() {
 
 export function createExecutionControlRuntimeServer(options: ExecutionControlRuntimeServerOptions): ExecutionControlRuntimeServer {
   let proxyEffectStore: SqliteEffectStore | undefined;
+  const effectPolicy = options.effectObserverPolicy ? validateEffectObserverPolicy(options.effectObserverPolicy) : undefined;
+  const effectStore = () => options.effectStore ?? (proxyEffectStore ??= new SqliteEffectStore(`${options.ledgerPath}.effects.sqlite`, options.signer ?? getDefaultDevSigner()));
   const replayProtection = options.replayProtection !== false;
   // One ledger store for the whole server lifetime keeps append and replay checks
   // off the per-request full-scan path. A durable store (SQLite via options.ledger,
@@ -3791,6 +3804,8 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
   // default to admin (fail-closed).
   const requiredRoleFor = (method: string, pathname: string): OperatorRole => {
     if (method === "GET" && (
+      pathname === "/v1/execution-control/effects" ||
+      pathname === "/v1/execution-control/effects/evidence" ||
       pathname === "/v1/execution-control/context" ||
       pathname === "/v1/execution-control/audit/tail" ||
       pathname === "/v1/execution-control/audit/verify" ||
@@ -3800,6 +3815,7 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
       pathname === "/v1/execution-control/approvals"
     )) return "viewer";
     if (method === "POST" && (
+      pathname === "/v1/execution-control/effects/reconcile" ||
       pathname === "/v1/execution-control/evaluate" ||
       pathname === "/v1/execution-control/proxy" ||
       pathname === "/v1/execution-control/governance/compile" ||
@@ -4021,7 +4037,8 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
           return;
         }
         const result = await proxyGovernedAction({
-          effectStore: options.effectStore ?? (proxyEffectStore ??= new SqliteEffectStore(`${options.ledgerPath}.effects.sqlite`, options.signer ?? getDefaultDevSigner())),
+          effectStore: effectStore(),
+          timeoutMs: options.proxyTimeoutMs,
           ward: options.ward,
           authorityEnvelope: options.authorityEnvelope,
           action,
@@ -4067,6 +4084,43 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
         forwardAudit("proxy", action, result, principal);
         sendJson(res, status, result);
         return;
+      }
+
+      if (url.pathname.startsWith("/v1/execution-control/effects")) {
+        // Outcomes contain operational evidence. Never expose them via the public playground.
+        if (!requireAuth || !principal) { sendJson(res, 403, { error: "effects_require_authentication" }); return; }
+        res.setHeader("Cache-Control", "no-store");
+        if (req.method === "GET" && url.pathname === "/v1/execution-control/effects") {
+          sendJson(res, 200, {
+            items: effectStore().list(),
+            reconciliation_enabled: !!effectPolicy && roleSatisfies(principal.role, "operator"),
+            allowed_methods: effectPolicy?.allowedMethods ?? []
+          });
+          return;
+        }
+        if (req.method === "GET" && url.pathname === "/v1/execution-control/effects/evidence") {
+          const records = effectStore().records();
+          sendJson(res, 200, { version: "aristotle.effect-export.v1", records,
+            tip_hash: records.at(-1)?.record_hash ?? GENESIS_HASH,
+            admission_records: await readRecords(),
+            note: "Verify both chains with independently provisioned keys and checkpoints. This tip is not an independent anchor." });
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/v1/execution-control/effects/reconcile") {
+          if (!effectPolicy) { sendJson(res, 409, { error: "effect_observer_policy_not_configured" }); return; }
+          const body = await readJsonBody(req);
+          if (!body.observation || typeof body.observation !== "object" || Array.isArray(body.observation)) {
+            sendJson(res, 400, { error: "effect_observation_required" }); return;
+          }
+          try {
+            const attempt = effectStore().reconcile(body.observation as EffectObservation,
+              { ...effectPolicy, actor: principal, now: options.now });
+            sendJson(res, 200, { attempt });
+          } catch (error) {
+            sendJson(res, 409, { error: "effect_observation_rejected", message: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
       }
 
       if (req.method === "GET" && url.pathname === "/v1/execution-control/audit/tail") {

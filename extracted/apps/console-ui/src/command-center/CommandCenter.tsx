@@ -26,6 +26,7 @@ import { AdoptionPathConsole } from "./AdoptionPathConsole.js";
 import { AutomotiveFleetConsole } from "./AutomotiveFleetConsole.js";
 import { CommandHeader } from "./CommandHeader.js";
 import { CommitGateConsole } from "./CommitGateConsole.js";
+import { ActionOutcomesConsole } from "./ActionOutcomesConsole.js";
 import { ConflictInboxConsole } from "./ConflictInboxConsole.js";
 import { FailureModeConsole } from "./FailureModeConsole.js";
 import { GovernanceBuilderConsole } from "./GovernanceBuilderConsole.js";
@@ -58,6 +59,7 @@ const NAV: Array<{ id: SectionId; label: string; icon: LucideIcon }> = [
   { id: "builder", label: "Builder", icon: Construction },
   { id: "verticals", label: "Verticals", icon: LayoutGrid },
   { id: "shadow", label: "Shadow", icon: Radar },
+  { id: "outcomes", label: "Action outcomes", icon: TriangleAlert },
   { id: "conflicts", label: "Conflicts", icon: Workflow },
   { id: "approvals", label: "Approvals", icon: UserCheck },
   { id: "adoption", label: "Adopt", icon: ClipboardCheck },
@@ -77,6 +79,7 @@ const SECTION_META: Record<SectionId, { title: string; sub: string }> = {
   overview: { title: "Command Overview", sub: "Live governance posture across every ward and gate" },
   builder: { title: "Visual Governance Builder", sub: "Compile Ward and Authority artifacts without weakening governance silently" },
   shadow: { title: "Shadow Mode Profiling", sub: "Observe would-ALLOW / REFUSE / ESCALATE before live enforcement" },
+  outcomes: { title: "Action outcomes", sub: "Track what happened after authorization and reconcile uncertain effects" },
   conflicts: { title: "Edge Conflict Inbox", sub: "Resolve disconnected edge reality against central governance" },
   approvals: { title: "Dual-Control Approvals", sub: "M-of-N approval for the gravest actions — plural authority, fully evidenced" },
   noc: { title: "Telecom NOC Workflow", sub: "Govern autonomous network changes from mission to admitted execution to evidence export" },
@@ -144,6 +147,8 @@ function SectionBody({ section }: { section: SectionId }) {
       return <VerticalsRegistryConsole />;
     case "vertical-detail":
       return <VerticalDetailConsole />;
+    case "outcomes":
+      return <ActionOutcomesConsole />;
     case "conflicts":
       return <ConflictInboxConsole />;
     case "adoption":

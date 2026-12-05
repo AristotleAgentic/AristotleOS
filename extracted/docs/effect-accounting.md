@@ -73,9 +73,10 @@ aristotle execution-control effects verify --records effects.json --trust trust.
 
 The trust JSON supplies `trustedLedgerKeys`, `trustedObservers`, `allowedMethods`
 and `expectedTipHash`. Exit codes are 0 PASS, 1 FAIL, and 2 INDETERMINATE.
-No remote reconciliation endpoint is exposed in this increment. The library
-requires explicit operator observer configuration; a server trust-profile and
-operational recovery integration remains necessary for a deployed workflow.
+Authenticated outcome inventory, observation ingestion, and evidence export are
+available as described below. Crash recovery remains an explicit fenced
+operational procedure; merely restarting or opening the database never clears
+an in-flight attempt.
 
 ## Security compatibility changes
 
@@ -117,3 +118,108 @@ DNS rebinding/egress isolation and credential access outside the proxy require
 deployment controls. Existing industrial/framework paths are not automatically
 covered by this HTTP increment. Keep the original domain/mesh tests and authority
 reconciliation; extend other boundaries with their own verified increments.
+
+
+## Complete HTTP workflow and operator console
+
+Run the local receiver demonstration from `extracted/`:
+
+```sh
+corepack pnpm demo:action-workflow
+```
+
+The demo refuses an unauthorized action, dispatches an authorized change, loses
+its acknowledgment, lists the unknown outcome, blocks a fresh-Warrant blind
+retry, ingests a signed receiver observation, restarts the runtime, and verifies
+both evidence chains. It prints a temporary artifact directory. All targets,
+keys, receipts, and checkpoints in this demo are test fixtures.
+
+### Runtime configuration
+
+Both `aristotle run` and `aristotle execution-control serve` accept
+`--effect-observers observers.json` (or `ARISTOTLE_EFFECT_OBSERVERS`) and
+`--proxy-timeout-ms 30000`. The deadline covers response headers and body;
+expiration remains uncertain and does not establish cancellation at the receiver.
+Use persistent production signing keys and retain the admission ledger **and**
+its `.effects.sqlite` sidecar. All local dispatchers must share that database.
+
+`observers.json` is deployment-owned configuration, not part of an API request:
+
+```json
+{
+  "trustedObservers": { "receiver-observer-key-id": "-----BEGIN PUBLIC KEY-----\n<Ed25519 SPKI public key>\n-----END PUBLIC KEY-----\n" },
+  "allowedMethods": ["authoritative-status"],
+  "maxAgeMs": 300000
+}
+```
+
+Replace the placeholder with a real observer public key. Invalid configuration
+refuses server initialization. The observer retains its private key separately
+from the console and signs `effectObservationMaterial(observation)` using
+Ed25519. Bind every `EffectBinding` field to the attempt, use a unique
+`observation_id`, and include `observed_at`, `external_evidence_hash`, `method`,
+`observer_key_id`, outcome and finality. The body of the submit request is
+`{ "observation": <signed observation> }`. Request-supplied keys, policy or clocks
+cannot override server trust. API callers use an existing role-scoped operator
+token, API key, or OIDC configuration.
+
+| Route | Minimum role | Behavior |
+|---|---|---|
+| `GET /v1/execution-control/effects` | viewer | Latest durable state of every attempt in this runtime store; reconciliation availability and method names |
+| `POST /v1/execution-control/effects/reconcile` | operator | Verify and atomically ingest signed observer evidence; no dispatch callback |
+| `GET /v1/execution-control/effects/evidence` | viewer | Export `records` (effect chain), `admission_records`, and reported tip |
+
+All three endpoints require configured authentication, even in development;
+the public playground cannot expose them. These roles cover the whole configured
+store, not per-Ward row-level authorization. Use separate runtime/store instances
+when isolation is required. A rejected observation returns 409 with a reason;
+an identical accepted observation is idempotent. Accepted new observations
+include the authenticated principal in the signed effect event. Extract `records`
+from the export when using `effects verify --records`; verify admission evidence
+separately. The exported tip is informational, not an independent checkpoint.
+
+### Connect the operator console
+
+Build and run the existing console server with:
+
+- `CONSOLE_BOUNDARY_BASE_URL`: the execution-control runtime origin.
+- `CONSOLE_BOUNDARY_TOKEN`: a role-scoped runtime credential. It remains server-side.
+- `CONSOLE_ACCESS_TOKEN`: required whenever a boundary credential is configured.
+- `CONSOLE_GATEWAY_BASE_URL`: the existing service gateway for other console routes.
+
+For example, after configuring environment variables, use
+`corepack pnpm --filter @aristotle/console-ui build` and
+`corepack pnpm --filter @aristotle/console-ui serve`. Open `/console` and select
+**Action outcomes**. The dedicated boundary proxy handles only
+`/v1/execution-control/*`; existing gateway routing and sessions remain intact.
+The current console access model attributes requests to its configured boundary
+principal. Use separate scoped operator credentials where individual attribution
+is required. The Vite development proxy alone does not inject these credentials.
+
+The view starts with unresolved attempts, offers an all-attempts filter,
+shows Warrant/envelope/action/evidence references and next steps, accepts signed
+observer JSON, and exports both chains. Viewers cannot reconcile. Failed reads
+show unavailable state without simulated success or sample outcomes. The public
+demo shows a read-only explanation and never fetches live effects.
+
+### Uncertainty and recovery
+
+A timeout, crash, successful response, or operator belief never proves no effect.
+`CONFIRMED_NO_EFFECT` requires settled observer evidence excluding delayed future
+commit. A new authorized attempt may then use the same business operation ID,
+with a new action identity and new Warrant; the old Warrant stays consumed.
+Confirmed effects continue to block that operation.
+
+An `IN_FLIGHT` attempt may still have an active dispatcher. Signed unknown or
+no-effect observations cannot move it out of that state; a settled confirmed
+effect can resolve it. For crash recovery, stop and fence **all** dispatchers
+sharing the database (including old process instances), retain a backup of the
+ledger and sidecar, and use the existing local `markUnknown(attemptId)` library
+operation only after confirming that fencing. Then obtain settled authoritative
+observer evidence. The console deliberately has no force-clear or retry action.
+This procedure does not claim to cancel delayed commits at the external system.
+
+Compatibility note: observations that previously moved a live `IN_FLIGHT`
+attempt to `EFFECT_UNKNOWN` are now refused. This closes a path to premature
+no-effect confirmation. Transport finalization and explicitly fenced local
+recovery still use `markUnknown`; authority/mesh reconciliation is unchanged.

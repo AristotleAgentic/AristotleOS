@@ -17,6 +17,9 @@ const gatewayBaseUrl = normalizeGatewayBaseUrl(process.env.CONSOLE_GATEWAY_BASE_
 const consoleAccessToken = process.env.CONSOLE_ACCESS_TOKEN?.trim() ?? "";
 const production = process.env.NODE_ENV === "production";
 if (production && !consoleAccessToken) throw new Error("Production console requires CONSOLE_ACCESS_TOKEN");
+const boundaryBaseUrl = process.env.CONSOLE_BOUNDARY_BASE_URL ? normalizeGatewayBaseUrl(process.env.CONSOLE_BOUNDARY_BASE_URL) : "";
+const boundaryToken = process.env.CONSOLE_BOUNDARY_TOKEN?.trim() ?? "";
+if (boundaryToken && (!boundaryBaseUrl || !consoleAccessToken)) throw new Error("Boundary credentials require CONSOLE_BOUNDARY_BASE_URL and CONSOLE_ACCESS_TOKEN");
 const acceptLogin = createLoginLimiter();
 app.disable("x-powered-by");
 app.use((_req, res, next) => {
@@ -157,15 +160,19 @@ const ensureOperatorSession = async () => {
 };
 
 const proxyToGateway = async (req, res) => {
-  const target = `${gatewayBaseUrl}${req.originalUrl}`;
+  const requestPath = req.originalUrl.split("?")[0];
+  const isBoundary = !!boundaryBaseUrl && (requestPath === "/v1/execution-control" || requestPath.startsWith("/v1/execution-control/"));
+  const target = `${isBoundary ? boundaryBaseUrl : gatewayBaseUrl}${req.originalUrl}`;
   try {
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {
       const lower = key.toLowerCase();
-      if (!value || ["host", "content-length", "authorization", "cookie", "connection", "transfer-encoding", "upgrade", "proxy-authorization"].includes(lower) || lower.startsWith("x-operator-")) continue;
+      if (!value || ["host", "content-length", "authorization", "cookie", "connection", "transfer-encoding", "upgrade", "proxy-authorization", "x-api-key"].includes(lower) || lower.startsWith("x-operator-")) continue;
       headers.set(key, Array.isArray(value) ? value.join(",") : value);
     }
-    if (operatorApiKey) {
+    if (isBoundary) {
+      if (boundaryToken) headers.set("authorization", `Bearer ${boundaryToken}`);
+    } else if (operatorApiKey) {
       const sessionToken = await ensureOperatorSession();
       if (sessionToken) {
         headers.set("authorization", `Bearer ${sessionToken}`);
