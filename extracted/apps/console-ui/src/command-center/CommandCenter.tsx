@@ -210,6 +210,13 @@ export default function CommandCenter({ publicMode = false }: { publicMode?: boo
   const meta = SECTION_META[section];
 
   React.useEffect(() => {
+    if (!publicMode) return;
+    const requested = new URLSearchParams(window.location.search).get("section");
+    const destination = NAV.find((item) => item.id === requested);
+    setSection(destination?.id ?? "overview");
+  }, [publicMode, setSection]);
+
+  React.useEffect(() => {
     setPublicDemo(publicMode);
     void hydrate(publicMode);
     const id = window.setInterval(() => tick(), 2000);

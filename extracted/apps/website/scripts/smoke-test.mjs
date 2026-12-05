@@ -72,7 +72,7 @@ await check("home route", async () => {
 await check("montana route", async () => {
   const res = await get("/montana-ai-x/");
   assert(res.status === 200, `expected 200, got ${res.status}`);
-  assert((await res.text()).includes("Montana needs its own operating doctrine"), "missing Montana marker");
+  assert((await res.text()).includes("Montana know-how."), "missing Montana marker");
 });
 
 await check("training hub route", async () => {
@@ -101,7 +101,7 @@ await check("research route", async () => {
   assert(text.includes("PDF library"), "missing research PDF library");
   assert(text.includes("Working papers"), "missing working papers section");
   assert(text.includes("A New Precedent Born of AI"), "missing civic AI paper");
-  assert(text.includes("Montana AI-X commentary"), "missing Montana commentary section");
+  assert(text.includes("Montana AI Multiplied commentary"), "missing Montana commentary section");
   assert(text.includes("5 LIBRARY LANES"), "missing library taxonomy");
   assert(text.includes("Research stack"), "missing research stack");
 });
