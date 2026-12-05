@@ -150,6 +150,7 @@ export interface ProxyGovernedActionInput {
   broker?: CredentialBroker;
   now?: string;
   killSwitchPath?: string;
+  killSwitchEngaged?: boolean;
   replayProtection?: boolean;
   revocationListPath?: string;
   ledger?: LedgerStore;
@@ -163,6 +164,8 @@ export interface ProxyGovernedActionInput {
   tracer?: AristotleTracer;
   /** Injected for testing; defaults to global fetch. */
   fetchImpl?: typeof fetch;
+  /** Deadline covers response headers and body. Timeout never proves no effect. */
+  timeoutMs?: number;
   /**
    * When true, also refuse loopback / RFC1918 / unique-local / localhost targets.
    * The cloud-metadata / link-local range, the unspecified address, and non-http(s)
@@ -212,6 +215,7 @@ export async function proxyGovernedAction(input: ProxyGovernedActionInput): Prom
     signer: input.signer,
     now: input.now,
     killSwitchPath: input.killSwitchPath,
+    killSwitchEngaged: input.killSwitchEngaged,
     replayProtection: input.replayProtection,
     revocationListPath: input.revocationListPath,
     warrantTtlSeconds: input.warrantTtlSeconds,
@@ -268,6 +272,8 @@ export async function proxyGovernedAction(input: ProxyGovernedActionInput): Prom
   let store: SqliteEffectStore | undefined;
   let attempt: EffectAttempt | undefined;
   try {
+    const timeoutMs = input.timeoutMs ?? 30_000;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000) throw new Error("PROXY_TIMEOUT_INVALID");
     const method = methodFor(input.action);
     if (input.action.action_type !== "http.request" && METHOD_BY_TYPE[input.action.action_type] && method !== METHOD_BY_TYPE[input.action.action_type]) throw new Error("proxy method differs from authorized action type");
     const headers = new Headers();
@@ -287,7 +293,7 @@ export async function proxyGovernedAction(input: ProxyGovernedActionInput): Prom
     let response: ProxyGovernedActionResult["response"];
     let error: string | undefined;
     try {
-      const received = await fetchImpl(destination.url, { method, headers, body, redirect: "manual" });
+      const received = await fetchImpl(destination.url, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
       response = { status: received.status, headers: Object.fromEntries(received.headers), body: await received.text() };
     } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     // A successful HTTP exchange is a transport receipt, not proof of effect.

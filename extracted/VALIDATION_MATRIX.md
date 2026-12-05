@@ -73,3 +73,12 @@ Confidence
 - A row marked **Documented but not implemented** means: this repo describes the capability but does not provide it. A reviewer should treat it as a roadmap item, not a fact.
 
 Combining rows: the substrate's authority chain (rows 1–11) plus the partition story (rows 14–17) plus the adapter refusal invariant (row 18) plus the reproducibility proof (row 13, 30, 31) is what the reviewer flow proves end-to-end.
+
+
+## Action outcomes increment
+
+| Capability | Evidence | Status | Confidence | Remaining requirement |
+|---|---|---|---|---|
+| Authenticated inventory, signed observer reconciliation and evidence export | `effects.test.ts` HTTP workflow/access tests | Implemented and tested | Medium | Production observer integration and independent checkpoints |
+| Lost-reply and timeout recovery without blind retry | `effects.test.ts`; `scripts/demo-action-workflow.mts` | Implemented and tested | Medium | Explicit dispatcher fencing after crash; no global exactly-once guarantee |
+| Uncertain-outcome operator view, viewer restrictions, public read-only mode | `apps/console-ui/e2e/outcomes.spec.ts`; `server.security.test.mjs` | Implemented and tested | Medium | Existing shared console credential model; per-person identity deployment |

@@ -109,3 +109,34 @@ test('production console refuses to start without an access token', async () => 
   assert.notEqual(code, 0);
   assert.match(error, /Production console requires CONSOLE_ACCESS_TOKEN/);
 });
+
+test('dedicated boundary proxy pins server credential and preserves gateway routing', async t => {
+  let received; let hits = 0;
+  const boundary = http.createServer((req, res) => { hits++; received = { path: req.url, headers: req.headers }; res.setHeader('content-type', 'application/json'); res.end('{"items":[]}'); }).listen(0, '127.0.0.1');
+  const gateway = http.createServer((_req, res) => res.end('gateway')).listen(0, '127.0.0.1');
+  await Promise.all([once(boundary, 'listening'), once(gateway, 'listening')]);
+  t.after(() => { boundary.closeAllConnections(); boundary.close(); gateway.closeAllConnections(); gateway.close(); });
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url))], {
+    env: { ...process.env, NODE_ENV: 'development', PORT_CONSOLE: '0', CONSOLE_ACCESS_TOKEN: 'console-test',
+      CONSOLE_OPERATOR_API_KEY: '', CONSOLE_BOUNDARY_TOKEN: 'boundary-test',
+      CONSOLE_BOUNDARY_BASE_URL: `http://127.0.0.1:${boundary.address().port}`,
+      CONSOLE_GATEWAY_BASE_URL: `http://127.0.0.1:${gateway.address().port}` }, stdio: ['ignore', 'pipe', 'pipe']
+  });
+  t.after(() => child.kill());
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('console startup timeout')), 10000);
+    let output = '';
+    child.stdout.on('data', data => { output += data; const match = output.match(/ on (\d+);/); if (match) { clearTimeout(timer); resolve(Number(match[1])); } });
+    child.once('exit', code => { clearTimeout(timer); reject(new Error(`console exited ${code}`)); });
+  });
+  const base = `http://127.0.0.1:${port}`;
+  await fetch(`${base}/v1/execution-control/effects`);
+  assert.equal(hits, 0);
+  const headers = { cookie: 'aristotle_console=console-test', authorization: 'Bearer attacker', 'x-api-key': 'attacker' };
+  const response = await fetch(`${base}/v1/execution-control/effects?limit=10`, { headers });
+  assert.equal(response.status, 200); assert.equal(hits, 1);
+  assert.equal(received.path, '/v1/execution-control/effects?limit=10');
+  assert.equal(received.headers.authorization, 'Bearer boundary-test');
+  assert.equal(received.headers['x-api-key'], undefined); assert.equal(received.headers.cookie, undefined);
+  assert.equal(await (await fetch(`${base}/health`, { headers })).text(), 'gateway');
+});

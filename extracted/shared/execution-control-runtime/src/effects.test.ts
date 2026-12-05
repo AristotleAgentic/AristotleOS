@@ -327,3 +327,122 @@ test("negative and malformed costs cannot bypass an enforced budget", () => {
   assert.throws(() => evaluateExecutionControl({ ...f.input, approvalStore: ApprovalStore.memory(), authorityEnvelope: { ...envelope, constraints: { dual_control: { actions: ["http.post"], required: 0 } } } }), /POLICY_INVALID/);
   f.store.close();
 });
+
+test("authenticated HTTP workflow: lost reply, inventory, reconciliation, restart and evidence", async () => {
+  const f = fixture(); let hits = 0;
+  const downstream = createServer((_req, res) => { hits++; res.destroy(); });
+  await new Promise<void>(r => downstream.listen(0, "127.0.0.1", r));
+  const target = `http://127.0.0.1:${(downstream.address() as { port: number }).port}/change`;
+  const options = { ward, authorityEnvelope: envelope, ledgerPath: f.ledgerPath, now, signer: f.signer,
+    effectObserverPolicy: f.trust,
+    operators: [{ token: "reader", role: "viewer" as const, subject: "reader" }, { token: "operator", role: "operator" as const, subject: "operator:alice" }] };
+  let server = createExecutionControlRuntimeServer(options).server;
+  await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+  const request = (route: string, body?: unknown, token = "operator") => fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/v1/execution-control/${route}`, {
+    method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  try {
+    assert.equal((await request("effects", undefined, "invalid")).status, 401);
+    const first = await (await request("proxy", { action: { ...action, target } })).json();
+    assert.equal(first.decision, "ALLOW"); assert.equal(first.effect_state, "EFFECT_UNKNOWN");
+    assert.equal(hits, 1);
+    const list = await (await request("effects", undefined, "reader")).json();
+    assert.equal(list.items.length, 1); assert.equal(list.reconciliation_enabled, false);
+    assert.equal(list.items[0].attempt_id, first.effect_attempt.attempt_id);
+    const duplicate = await (await request("proxy", { action: { ...action, target, action_id: "retry-before-evidence" } })).json();
+    assert.equal(duplicate.dispatch_status, "NOT_ATTEMPTED"); assert.equal(hits, 1);
+    const observation = f.observation(first.effect_attempt);
+    assert.equal((await request("effects/reconcile", { observation }, "reader")).status, 403);
+    assert.equal((await request("effects/reconcile", { observation: { ...observation, signature: "forged" }, trustedObservers: f.trust.trustedObservers })).status, 409);
+    assert.equal((await request("effects/reconcile", { observation })).status, 200);
+    assert.equal((await request("effects/reconcile", { observation })).status, 200);
+    assert.equal(hits, 1, "observation ingestion cannot dispatch");
+    const evidence = await (await request("effects/evidence", undefined, "reader")).json();
+    assert.equal(evidence.records.at(-1).effect_event.actor.subject, "operator:alice");
+    assert.equal(verifyGelRecords(evidence.admission_records).ok, true);
+    assert.equal(verifyEffectEvidence(evidence.records, { trustedLedgerKeys: { [f.signer.key_id]: f.signer.public_key_pem }, ...f.trust, expectedTipHash: evidence.tip_hash }).status, "PASS");
+    await new Promise<void>(r => server.close(() => r()));
+    server = createExecutionControlRuntimeServer(options).server;
+    await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+    const restored = await (await request("effects")).json();
+    assert.equal(restored.items[0].state, "CONFIRMED_EFFECT");
+    const after = await (await request("proxy", { action: { ...action, target, action_id: "retry-after-restart" } })).json();
+    assert.equal(after.dispatch_status, "NOT_ATTEMPTED"); assert.equal(hits, 1);
+  } finally {
+    await Promise.all([new Promise<void>(r => server.close(() => r())), new Promise<void>(r => downstream.close(() => r()))]);
+    f.store.close();
+  }
+});
+
+test("observer cannot launder a live dispatch into no-effect through an unknown observation", () => {
+  const f = fixture(); const attempt = f.begin();
+  try {
+    assert.throws(() => f.store.reconcile(f.observation(attempt, "EFFECT_UNKNOWN", { finality: "unresolved" }), f.trust), /STILL_IN_FLIGHT/);
+    assert.equal(f.store.get(attempt.attempt_id).state, "IN_FLIGHT");
+  } finally { f.store.close(); }
+});
+
+test("transport deadline persists uncertainty and prevents retry while receiver may still commit", async () => {
+  const f = fixture(); let hits = 0;
+  const downstream = createServer((_req, _res) => { hits++; });
+  await new Promise<void>(r => downstream.listen(0, "127.0.0.1", r));
+  try {
+    const target = `http://127.0.0.1:${(downstream.address() as { port: number }).port}/delayed`;
+    const result = await proxyGovernedAction({ ...f.input, action: { ...action, target }, timeoutMs: 100 });
+    assert.equal(result.dispatch_status, "ATTEMPTED_UNKNOWN");
+    assert.equal(result.effect_attempt?.state, "EFFECT_UNKNOWN");
+    const duplicate = await proxyGovernedAction({ ...f.input, action: { ...action, target, action_id: "timeout-retry" }, timeoutMs: 100 });
+    assert.equal(duplicate.dispatch_status, "NOT_ATTEMPTED"); assert.equal(hits, 1);
+  } finally { downstream.closeAllConnections(); await new Promise<void>(r => downstream.close(() => r())); f.store.close(); }
+});
+
+test("outcome routes fail closed without authentication or configured observer policy", async () => {
+  for (const apiKey of [undefined, "admin"]) {
+    const f = fixture();
+    const { server } = createExecutionControlRuntimeServer({ ward, authorityEnvelope: envelope, ledgerPath: f.ledgerPath, apiKey });
+    await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+    try {
+      const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1/execution-control/effects`;
+      const response = await fetch(base + "/reconcile", { method: "POST", headers: { authorization: "Bearer admin", "content-type": "application/json" }, body: JSON.stringify({ observation: {} }) });
+      assert.equal(response.status, apiKey ? 409 : 403);
+      const list = await fetch(base, { headers: { authorization: "Bearer admin" } });
+      assert.equal(list.status, apiKey ? 200 : 403);
+      if (apiKey) assert.equal((await list.json()).reconciliation_enabled, false);
+    } finally { await new Promise<void>(r => server.close(() => r())); f.store.close(); }
+  }
+});
+
+test("settled no-effect via API permits only a newly authorized attempt", async () => {
+  const f = fixture(); const attempt = f.begin(); f.store.markUnknown(attempt.attempt_id, now);
+  let dispatches = 0;
+  const downstream = createServer((_req, res) => { dispatches++; res.end('accepted'); });
+  await new Promise<void>(r => downstream.listen(0, '127.0.0.1', r));
+  const { server } = createExecutionControlRuntimeServer({ ...f.input, effectObserverPolicy: f.trust, apiKey: 'admin' });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+  const post = (route: string, body: unknown) => fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/v1/execution-control/${route}`, {
+    method: 'POST', headers: { authorization: 'Bearer admin', 'content-type': 'application/json' }, body: JSON.stringify(body)
+  });
+  try {
+    assert.equal((await post('effects/reconcile', { observation: f.observation(attempt, 'CONFIRMED_NO_EFFECT') })).status, 200);
+    const target = `http://127.0.0.1:${(downstream.address() as { port: number }).port}/change`;
+    const result = await (await post('proxy', { action: { ...action, action_id: 'new-authorized-attempt', target } })).json();
+    assert.equal(result.dispatch_status, 'RESPONSE_RECEIVED'); assert.equal(dispatches, 1);
+    assert.notEqual(result.effect_attempt.warrant_id, attempt.warrant_id);
+    assert.equal(f.store.get(attempt.attempt_id).state, 'CONFIRMED_NO_EFFECT');
+    assert.equal(result.effect_attempt.state, 'EFFECT_UNKNOWN');
+  } finally {
+    await Promise.all([new Promise<void>(r => server.close(() => r())), new Promise<void>(r => downstream.close(() => r()))]); f.store.close();
+  }
+});
+
+test("invalid observer configuration refuses server initialization", () => {
+  const f = fixture();
+  try {
+    for (const policy of [{ trustedObservers: {}, allowedMethods: ['status'] },
+      { trustedObservers: f.trust.trustedObservers, allowedMethods: [] },
+      { ...f.trust, maxAgeMs: -1 }, { ...f.trust, trustedObservers: { bad: 'not-a-key' } }]) {
+      assert.throws(() => createExecutionControlRuntimeServer({ ...f.input, effectObserverPolicy: policy }));
+    }
+  } finally { f.store.close(); }
+});

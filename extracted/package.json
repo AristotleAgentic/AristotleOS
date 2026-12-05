@@ -28,6 +28,7 @@
     "pilot:smoke:kind": "node scripts/k8s-smoke-install.mjs --runtime kind",
     "pilot:smoke:minikube": "node scripts/k8s-smoke-install.mjs --runtime minikube",
     "aristotle": "tsx apps/aristotle-cli/src/index.ts",
+    "demo:action-workflow": "tsx scripts/demo-action-workflow.mts",
     "demo": "tsx apps/aristotle-cli/src/index.ts demo",
     "demo:uav-swarm-proof": "node scripts/verify-uav-swarm-proof.mjs",
     "verify:uav-swarm-proof": "node scripts/verify-uav-swarm-proof.mjs",

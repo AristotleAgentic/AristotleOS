@@ -1,3 +1,4 @@
+import { startHostedBoundary } from "./hosted-boundary.js";
 import { resolve } from "node:path";
 import { generateKeyPairSync } from "node:crypto";
 import { createApp, id, now } from "./lib.js";
@@ -90,7 +91,8 @@ app.get("/health", (_req, res) =>
     killSwitchState,
     activeKillScopes: activeKillScopes(),
     governanceChainV2: chainV2Enabled,
-    substrate_wired: true
+    substrate_wired: true,
+    action_boundary_enabled: !!process.env.EXECUTION_CONTROL_HOSTED_CONFIG
   })
 );
 mountHealthEndpoints(app, {
@@ -318,4 +320,9 @@ app.get("/v1/trust-anchor", (_req, res) => {
   });
 });
 
-app.listen(port, () => console.log(`governance-kernel on ${port} (substrate-wired: Ed25519 warrant lifecycle at /v1/warrant/*)`));
+const hostedBoundary = await startHostedBoundary(process.env.EXECUTION_CONTROL_HOSTED_CONFIG, () => killSwitchState === "active" || activeKillScopes().length > 0);
+const mainServer = app.listen(port, () => console.log(`governance-kernel on ${port} (substrate-wired: Ed25519 warrant lifecycle at /v1/warrant/*)`));
+
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => {
+  void Promise.all([new Promise<void>(resolve => mainServer.close(() => resolve())), hostedBoundary?.close()]).then(() => process.exit(0));
+});
