@@ -1,0 +1,14 @@
+Montana photography credits
+
+montana-yellowstone-valley.webp
+Hansueli Krapf, Rolling hills above Yellowstone Valley off Give Back Road, June 2025.
+Source: https://commons.wikimedia.org/wiki/File:2025-06-02-165318_USA_Montana_Livingston_--Pano.jpg
+License: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+Resized and converted to WebP. Responsive cropping and an overlay are applied in CSS. This adapted image remains CC BY-SA 4.0.
+
+montana-rocky-mountain-front.webp
+USFWS, Rocky Mountain Front, 2024. Public domain.
+Source: https://www.fws.gov/media/aerial-view-front-range-rocky-mountains
+Resized and converted to WebP.
+
+Aristotle dashboard image is an actual screenshot of the public sample-data Command Center, December 4, 2026.

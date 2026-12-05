@@ -313,7 +313,7 @@ function requestIsHttps() {
 }
 
 function thankYouPage(inquiryType) {
-  const label = inquiryType === "training-hub" ? "Aristotle Training Hub" : inquiryType === "montana-ai-x" ? "Montana AI-X" : inquiryType === "aristotleos" ? "AristotleOS" : "Aristotle Agentic";
+  const label = inquiryType === "training-hub" ? "Aristotle Training Hub" : inquiryType === "montana-ai-x" ? "Montana AI Multiplied" : inquiryType === "aristotleos" ? "AristotleOS" : "Aristotle Agentic";
   return `<!doctype html>
 <html lang="en">
 <head>

@@ -1,5 +1,20 @@
 import { test, expect, type Page } from "@playwright/test";
 
+for (const [section, heading] of [
+  ["verticals", "Industry Verticals"],
+  ["commit", "Commit Gate Console"],
+  ["builder", "Visual Governance Builder"],
+  ["not-a-section", "Command Overview"]
+]) {
+  test(`public dashboard entry ${section} preserves read-only mode`, async ({ page }) => {
+    await page.goto(`/public?section=${section}`);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(page.getByText("PUBLIC DEMO", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Actions", exact: true })).toHaveCount(0);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(2);
+  });
+}
+
 // Runs at both desktop (1280×800) and mobile (Pixel 5) viewports — see the
 // projects in playwright.config.ts. The check is intentionally simple and
 // high-signal: each surface renders and does not overflow horizontally (the most
