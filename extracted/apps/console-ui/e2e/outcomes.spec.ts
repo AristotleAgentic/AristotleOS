@@ -89,3 +89,81 @@ test("provider readback reconciles without a dispatch request", async ({ page })
   await expect(page.getByText("No unresolved attempts recorded.")).toBeVisible();
   expect(reads).toBe(1);
 });
+
+for (const lostReply of [false, true]) test(`GitHub form workflow with lost reply=${lostReply}`, async ({ page }) => {
+  const items: any[] = []; const submissions: any[] = []; let reads = 0;
+  await page.route("**/v1/execution-control/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/proxy")) {
+      const input = route.request().postDataJSON(); submissions.push(input);
+      expect(input.integration_id).toBe("github-issues");
+      expect(input).not.toHaveProperty("target"); expect(input).not.toHaveProperty("ward");
+      const item = { ...attempt, attempt_id: `attempt-${submissions.length}`, operation_id: `github:AristotleAgentic/AristotleOS:${input.operation}:${input.operation_id}` };
+      items.push(item);
+      if (lostReply && input.operation === "create") return route.abort();
+      return route.fulfill({ json: { effect_attempt: item, effect_state: "EFFECT_UNKNOWN", response: { status: 201, body: JSON.stringify({ number: 42 }) } } });
+    }
+    if (path.endsWith("/observe")) {
+      reads++; const item = items.find(a => a.attempt_id === route.request().postDataJSON().attempt_id);
+      item.state = "CONFIRMED_EFFECT";
+      return route.fulfill({ json: { attempt: item } });
+    }
+    if (path.endsWith("/effects")) return route.fulfill({ json: { items, reconciliation_enabled: true,
+      allowed_methods: ["github-issue-readback"], observable_attempt_ids: items.map(a => a.attempt_id),
+      integrations: [{ id: "github-issues", label: "GitHub issues: AristotleAgentic/AristotleOS", available: true }] } });
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto("/console");
+  await page.getByRole("button", { name: "Action outcomes", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Create GitHub issue" })).toBeDisabled();
+  await page.getByLabel("Issue title", { exact: true }).fill("[TEST] Operator form");
+  await page.getByLabel("Issue body", { exact: true }).fill("Temporary verification");
+  await page.getByRole("button", { name: "Create GitHub issue" }).click();
+  await expect(page.getByRole("button", { name: "Start another action" })).toBeDisabled();
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0].title).toBe("[TEST] Operator form");
+  expect(submissions[0].body).toBe("Temporary verification");
+  if (lostReply) {
+    await expect(page.getByText(/Submission response was lost/)).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "Action outcomes", exact: true }).click();
+    await expect(page.getByText(new RegExp(submissions[0].operation_id)).first()).toBeVisible();
+    expect(submissions).toHaveLength(1);
+  } else await expect(page.getByRole("link", { name: "Open GitHub issue #42" })).toHaveAttribute("href", "https://github.com/AristotleAgentic/AristotleOS/issues/42");
+  await page.getByRole("button", { name: "Review submitted attempt" }).click();
+  await page.getByRole("button", { name: "Check provider outcome" }).click();
+  await expect(page.getByText("Outcome evidence is settled. You can start another action.")).toBeVisible();
+  await page.getByRole("button", { name: "Start another action" }).click();
+  await page.getByLabel("Issue action", { exact: true }).selectOption("close");
+  await page.getByLabel("Issue number", { exact: true }).fill("0");
+  await expect(page.getByRole("button", { name: "Close GitHub issue" })).toBeDisabled();
+  await page.getByLabel("Issue number", { exact: true }).fill("42");
+  await page.getByRole("button", { name: "Close GitHub issue" }).click();
+  await page.getByRole("button", { name: "Check provider outcome" }).click();
+  await expect(page.getByText("Outcome evidence is settled. You can start another action.")).toBeVisible();
+  expect(submissions).toHaveLength(2); expect(reads).toBe(2);
+  expect(submissions[1].issue_number).toBe(42); expect(submissions[1].operation).toBe("close");
+  expect(submissions[1].operation_id).not.toBe(submissions[0].operation_id);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(2);
+});
+
+test("GitHub forms disable unavailable integration and display governed refusal", async ({ page }) => {
+  let available = false; let sends = 0;
+  await page.route("**/v1/execution-control/**", route => {
+    if (route.request().url().endsWith("/proxy")) {
+      sends++;
+      return route.fulfill({ status: 409, json: { decision: "REFUSE", dispatch_status: "NOT_ATTEMPTED", reason_codes: ["KILL_SWITCH_ENGAGED"] } });
+    }
+    return route.fulfill({ json: { items: [], reconciliation_enabled: true, allowed_methods: [],
+      integrations: [{ id: "github-issues", label: "GitHub issues: AristotleAgentic/AristotleOS", available }] } });
+  });
+  await page.goto("/console");
+  await page.getByRole("button", { name: "Action outcomes", exact: true }).click();
+  await expect(page.getByLabel("Issue title", { exact: true })).toBeDisabled();
+  available = true; await page.getByRole("button", { name: "Refresh outcomes", exact: true }).click();
+  await page.getByLabel("Issue title", { exact: true }).fill("[TEST] refusal");
+  await page.getByRole("button", { name: "Create GitHub issue" }).click();
+  await expect(page.getByText("Action was not dispatched: KILL_SWITCH_ENGAGED.")).toBeVisible();
+  expect(sends).toBe(1);
+  expect(await page.evaluate(() => localStorage.getItem("aristotle.github-issue-submission.v1"))).toBeNull();
+});
