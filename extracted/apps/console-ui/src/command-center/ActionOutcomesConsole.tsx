@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Badge, Panel } from "./primitives.js";
 import { isPublicDemoMode } from "./publicMode.js";
 import type { EffectAttempt } from "../../../../shared/execution-control-runtime/src/effects.js";
+import { GitHubIssueActions } from "./GitHubIssueActions.js";
 
 type Snapshot = { items: EffectAttempt[]; reconciliation_enabled: boolean; allowed_methods: string[];
   integrations?: { id: string; label: string; available: boolean }[]; observable_attempt_ids?: string[] };
@@ -87,6 +88,11 @@ export function ActionOutcomesConsole() {
     finally { setBusy(false); }
   }
   return <div className="ac-grid" style={{ gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
+    {!demo && snapshot?.integrations?.find(i => i.id === "github-issues") && <GitHubIssueActions
+      available={snapshot.integrations.find(i => i.id === "github-issues")!.available}
+      label={snapshot.integrations.find(i => i.id === "github-issues")!.label}
+      items={snapshot.items} busy={busy || refreshing} refresh={refresh}
+      select={id => { setSelectedId(id); setFilter("all"); setMessage(""); setObservation(""); }} />}
     <Panel title="Action outcomes" right={<Badge tone="amber">{snapshot ? snapshot.items.filter(unresolved).length : "—"} unresolved</Badge>}>
       <p>Authorization permits an attempt. Only trusted outcome evidence confirms what happened.</p>
       {snapshot?.integrations?.map(i => <p key={i.id}>{i.label}: {i.available ? "Connected" : "Unavailable: credential or operator access required"}</p>)}
