@@ -892,6 +892,14 @@ export interface ExecutionControlRuntimeServerOptions {
   effectStore?: SqliteEffectStore;
   effectObserverPolicy?: EffectObserverPolicy;
   proxyTimeoutMs?: number;
+  /** Deployment-owned integrations reuse the same gate, broker and durable effect store. */
+  integrations?: Record<string, {
+    label: string;
+    available: () => boolean;
+    prepare: (input: Record<string, unknown>) => Promise<{ action: CanonicalActionInput; ward: WardManifest; authorityEnvelope: AuthorityEnvelope }>;
+    canObserve: (action: CanonicalActionInput) => boolean;
+    observe: (attempt: import("./effects.js").EffectAttempt, action: CanonicalActionInput) => Promise<EffectObservation | undefined>;
+  }>;
   ward: WardManifest;
   authorityEnvelope: AuthorityEnvelope;
   ledgerPath: string;
@@ -3552,6 +3560,9 @@ export function executionControlOpenApiSpec() {
       "/v1/execution-control/effects/reconcile": {
         post: { summary: "Operator submits a signed observation under server-configured trust; never dispatches", responses: { "200": { description: "Observation accepted" }, "403": { description: "Operator role required" }, "409": { description: "Evidence rejected or observer policy unavailable" } } }
       },
+      "/v1/execution-control/effects/observe": {
+        post: { summary: "Read provider evidence for a stored attempt and reconcile only a verified signed outcome; never dispatches", responses: { "200": { description: "Confirmed or still unresolved attempt" }, "403": { description: "Operator role required" }, "409": { description: "Provider observer unavailable" } } }
+      },
       "/v1/execution-control/effects/evidence": {
         get: { summary: "Export separate effect and admission chains; checkpoint requires independent anchoring", responses: { "200": { description: "Evidence export" } } }
       },
@@ -3819,6 +3830,7 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
     )) return "viewer";
     if (method === "POST" && (
       pathname === "/v1/execution-control/effects/reconcile" ||
+      pathname === "/v1/execution-control/effects/observe" ||
       pathname === "/v1/execution-control/evaluate" ||
       pathname === "/v1/execution-control/proxy" ||
       pathname === "/v1/execution-control/governance/compile" ||
@@ -4035,7 +4047,14 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
       if (req.method === "POST" && url.pathname === "/v1/execution-control/proxy") {
         const startedAt = Date.now();
         const body = await readJsonBody(req);
-        const action = (body.action ?? body) as CanonicalActionInput;
+        let prepared: { action: CanonicalActionInput; ward: WardManifest; authorityEnvelope: AuthorityEnvelope } | undefined;
+        if (body.integration_id !== undefined) {
+          if (!requireAuth || !principal) { sendJson(res, 403, { error: "integration_requires_authentication" }); return; }
+          const integration = typeof body.integration_id === "string" ? options.integrations?.[body.integration_id] : undefined;
+          if (!integration || !integration.available()) { sendJson(res, 409, { error: "integration_unavailable" }); return; }
+          prepared = await integration.prepare(body);
+        }
+        const action = prepared?.action ?? (body.action ?? body) as CanonicalActionInput;
         if (rateLimiter && !rateLimiter.allow(action.subject ?? "")) {
           sendJson(res, 429, { error: "rate_limited", subject: action.subject });
           return;
@@ -4043,8 +4062,8 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
         const result = await proxyGovernedAction({
           effectStore: effectStore(),
           timeoutMs: options.proxyTimeoutMs,
-          ward: options.ward,
-          authorityEnvelope: options.authorityEnvelope,
+          ward: prepared?.ward ?? options.ward,
+          authorityEnvelope: prepared?.authorityEnvelope ?? options.authorityEnvelope,
           action,
           runtimeRegister: body.runtime_register as RuntimeRegister | undefined,
           degradedConditions: [
@@ -4099,6 +4118,8 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
           sendJson(res, 200, {
             items: effectStore().list(),
             reconciliation_enabled: !!effectPolicy && roleSatisfies(principal.role, "operator"),
+            integrations: Object.entries(options.integrations ?? {}).map(([id, integration]) => ({ id, label: integration.label, available: integration.available() && roleSatisfies(principal.role, "operator") })),
+            observable_attempt_ids: roleSatisfies(principal.role, "operator") ? effectStore().list().filter(a => Object.values(options.integrations ?? {}).some(i => i.available() && i.canObserve(effectStore().action(a.attempt_id)))).map(a => a.attempt_id) : [],
             allowed_methods: effectPolicy?.allowedMethods ?? []
           });
           return;
@@ -4109,6 +4130,19 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
             tip_hash: records.at(-1)?.record_hash ?? GENESIS_HASH,
             admission_records: await readRecords(),
             note: "Verify both chains with independently provisioned keys and checkpoints. This tip is not an independent anchor." });
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/v1/execution-control/effects/observe") {
+          if (!effectPolicy) { sendJson(res, 409, { error: "effect_observer_policy_not_configured" }); return; }
+          const body = await readJsonBody(req);
+          const attempt = effectStore().get(String(body.attempt_id));
+          if (["CONFIRMED_EFFECT", "CONFIRMED_NO_EFFECT"].includes(attempt.state)) { sendJson(res, 200, { attempt }); return; }
+          const action = effectStore().action(attempt.attempt_id);
+          const integration = Object.values(options.integrations ?? {}).find(i => i.available() && i.canObserve(action));
+          if (!integration) { sendJson(res, 409, { error: "provider_observer_unavailable" }); return; }
+          const observation = await integration.observe(attempt, action);
+          if (!observation) { sendJson(res, 200, { attempt, message: "Provider evidence is inconclusive. Outcome remains unresolved; do not retry." }); return; }
+          sendJson(res, 200, { attempt: effectStore().reconcile(observation, { ...effectPolicy, actor: principal, now: options.now }) });
           return;
         }
         if (req.method === "POST" && url.pathname === "/v1/execution-control/effects/reconcile") {

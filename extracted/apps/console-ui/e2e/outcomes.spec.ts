@@ -61,3 +61,31 @@ test("public demo exposes no live outcome actions", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Export evidence" })).toHaveCount(0);
   expect(calls).toBe(0);
 });
+
+test("provider readback reconciles without a dispatch request", async ({ page }) => {
+  let confirmed = false; let reads = 0;
+  await page.route("**/v1/execution-control/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "POST") {
+      expect(path).toBe("/v1/execution-control/effects/observe");
+      expect(route.request().postDataJSON()).toEqual({ attempt_id: attempt.attempt_id });
+      reads++; confirmed = true;
+      return route.fulfill({ json: { attempt: { ...attempt, state: "CONFIRMED_EFFECT" } } });
+    }
+    if (path.endsWith("/effects")) return route.fulfill({ json: {
+      items: [{ ...attempt, state: confirmed ? "CONFIRMED_EFFECT" : "EFFECT_UNKNOWN" }],
+      reconciliation_enabled: true, allowed_methods: ["github-issue-readback"],
+      integrations: [{ id: "github-issues", label: "GitHub issues: AristotleAgentic/AristotleOS", available: true }],
+      observable_attempt_ids: [attempt.attempt_id]
+    } });
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto("/console");
+  await page.getByRole("button", { name: "Action outcomes", exact: true }).click();
+  await expect(page.getByText("GitHub issues: AristotleAgentic/AristotleOS: Connected")).toBeVisible();
+  await page.getByRole("button", { name: /change-42/ }).click();
+  await page.getByRole("button", { name: "Check provider outcome" }).click();
+  await expect(page.getByText("Provider evidence verified and recorded. No action was dispatched.")).toBeVisible();
+  await expect(page.getByText("No unresolved attempts recorded.")).toBeVisible();
+  expect(reads).toBe(1);
+});
