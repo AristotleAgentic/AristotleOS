@@ -223,3 +223,24 @@ Compatibility note: observations that previously moved a live `IN_FLIGHT`
 attempt to `EFFECT_UNKNOWN` are now refused. This closes a path to premature
 no-effect confirmation. Transport finalization and explicitly fenced local
 recovery still use `markUnknown`; authority/mesh reconciliation is unchanged.
+
+
+### Hosted kernel listener
+
+`governance-kernel` can start the same boundary on an additional private port
+when `EXECUTION_CONTROL_HOSTED_CONFIG` contains an explicit JSON configuration.
+It requires persistent dataDir, a stable Ed25519 private key, a scoped operator
+token, observer policy, Ward and Authority Envelope. Configuration is stored in
+Render service environment secrets, not in source. No configuration means no new
+listener. Kernel halt state is inherited and cannot be overridden by requests.
+See `services/governance-kernel/src/hosted-boundary.ts` for the typed contract.
+
+An optional loopback-only verification receiver commits a small deployment
+receipt before intentionally dropping its response. Its only effect is a receipt
+file under the boundary data directory. Live release verification uses an
+Envelope allowing exactly this receiver URL and `http.post`/`http.get`, with
+explicit expiry. The receipt observer key remains outside the runtime. This is a
+live software check, not authorization to operate business or physical systems.
+The observer reads the persisted receipt, signs the corresponding observation,
+and submits it through the standard reconciliation endpoint. Its GET attempt is
+also accounted for and reconciled as no business effect.

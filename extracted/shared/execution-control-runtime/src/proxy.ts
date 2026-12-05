@@ -150,6 +150,7 @@ export interface ProxyGovernedActionInput {
   broker?: CredentialBroker;
   now?: string;
   killSwitchPath?: string;
+  killSwitchEngaged?: boolean;
   replayProtection?: boolean;
   revocationListPath?: string;
   ledger?: LedgerStore;
@@ -214,6 +215,7 @@ export async function proxyGovernedAction(input: ProxyGovernedActionInput): Prom
     signer: input.signer,
     now: input.now,
     killSwitchPath: input.killSwitchPath,
+    killSwitchEngaged: input.killSwitchEngaged,
     replayProtection: input.replayProtection,
     revocationListPath: input.revocationListPath,
     warrantTtlSeconds: input.warrantTtlSeconds,

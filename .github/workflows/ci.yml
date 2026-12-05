@@ -51,6 +51,7 @@ jobs:
         run: |
           corepack pnpm test:proxy-effects
           corepack pnpm demo:action-workflow
+          node --import tsx --test services/governance-kernel/src/hosted-boundary.test.ts
 
       - name: Dependency backport exploit regressions
         run: node --test scripts/dependency-security.test.mjs apps/console-ui/server.security.test.mjs

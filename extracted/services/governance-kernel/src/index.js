@@ -1,3 +1,4 @@
+import { startHostedBoundary } from "./hosted-boundary.js";
 import { resolve } from "node:path";
 import { generateKeyPairSync } from "node:crypto";
 import { createApp, id, now } from "./lib.js";
@@ -5,6 +6,7 @@ import { createGovernanceChain, registerGovernanceChainRoutes } from "./governan
 // Substrate-backed Warrant lifecycle — Ed25519-signed, content-bound,
 // nonce-protected. Lives alongside the legacy ExecutionWarrant flow.
 import { createEd25519Signer, evaluateCommitGate, issueWarrant, verifyWarrant } from "@aristotle/execution-control-runtime";
+import { ReadinessChecks, mountHealthEndpoints } from "@aristotle/service-runtime";
 const port = Number(process.env.PORT_GOVERNANCE_KERNEL ?? 7001);
 const app = createApp();
 const chainV2Enabled = (process.env.GOVERNANCE_CHAIN_V2 ?? "false").toLowerCase() === "true";
@@ -58,14 +60,26 @@ function getSubstrateSigner() {
     }
     return substrateSigner;
 }
+// Keep the custom /health handler because it surfaces extra fields
+// (killSwitchState, activeKillScopes, governanceChainV2) that agent-os
+// polls cross-service; mount only /healthz + /readyz from the shared
+// helper.
 app.get("/health", (_req, res) => res.json({
     ok: true,
     service: "governance-kernel",
     killSwitchState,
     activeKillScopes: activeKillScopes(),
     governanceChainV2: chainV2Enabled,
-    substrate_wired: true
+    substrate_wired: true,
+    action_boundary_enabled: !!process.env.EXECUTION_CONTROL_HOSTED_CONFIG
 }));
+mountHealthEndpoints(app, {
+    service: "governance-kernel",
+    mountLegacyHealth: false,
+    readiness: () => ReadinessChecks.start()
+        .add("service_initialized", true)
+        .build()
+});
 app.get("/envelopes", (_req, res) => res.json({ items: [...envelopes.values()] }));
 app.get("/warrants", (_req, res) => res.json({ items: [...warrants.values()] }));
 app.post("/kill-switch", (req, res) => {
@@ -252,4 +266,9 @@ app.get("/v1/trust-anchor", (_req, res) => {
         public_key_pem: signer.public_key_pem
     });
 });
-app.listen(port, () => console.log(`governance-kernel on ${port} (substrate-wired: Ed25519 warrant lifecycle at /v1/warrant/*)`));
+const hostedBoundary = await startHostedBoundary(process.env.EXECUTION_CONTROL_HOSTED_CONFIG, () => killSwitchState === "active" || activeKillScopes().length > 0);
+const mainServer = app.listen(port, () => console.log(`governance-kernel on ${port} (substrate-wired: Ed25519 warrant lifecycle at /v1/warrant/*)`));
+for (const signal of ["SIGTERM", "SIGINT"])
+    process.once(signal, () => {
+        void Promise.all([new Promise(resolve => mainServer.close(() => resolve())), hostedBoundary?.close()]).then(() => process.exit(0));
+    });

@@ -800,6 +800,8 @@ export interface EvaluateExecutionControlInput extends CommitGateInput {
   signer?: AristotleSigner;
   /** When this file exists, the gate refuses every action (sovereign halt). */
   killSwitchPath?: string;
+  /** Host-owned halt state; never accepted from the request body. */
+  killSwitchEngaged?: boolean;
   /** When true, a previously-admitted identical action is refused as a replay. */
   replayProtection?: boolean;
   /** Path to a revocation list file; revoked keys/envelopes are refused at the gate. */
@@ -902,6 +904,7 @@ export interface ExecutionControlRuntimeServerOptions {
   servePlayground?: boolean;
   /** When this file exists, the boundary refuses every action (sovereign halt). */
   killSwitchPath?: string;
+  isHalted?: () => boolean;
   /** When true, identical previously-admitted actions are refused as replays. Defaults to true. */
   replayProtection?: boolean;
   /** When set, /v1 routes require this bearer token / x-api-key (full-access / admin). */
@@ -3175,7 +3178,7 @@ function decideAndWarrant(
     authority_envelope_id: input.authorityEnvelope?.envelope_id
   });
   let decision: CommitGateDecision;
-  if (input.killSwitchPath && existsSync(input.killSwitchPath)) {
+  if (input.killSwitchEngaged || input.killSwitchPath && existsSync(input.killSwitchPath)) {
     decision = refuse("REFUSE", ["KILL_SWITCH_ENGAGED"], canonical, runtimeSnapshot, ward, input.authorityEnvelope ?? undefined);
   } else if (revoked) {
     decision = refuse("REFUSE", ["AUTHORITY_REVOKED"], canonical, runtimeSnapshot, ward, input.authorityEnvelope ?? undefined);
@@ -3883,7 +3886,7 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
           doctrine: "Governance must bind at the execution boundary before irreversible state mutation or external action occurs.",
           ward_id: options.ward.ward_id,
           authority_envelope_id: options.authorityEnvelope.envelope_id,
-          kill_switch_engaged: !!(options.killSwitchPath && existsSync(options.killSwitchPath)),
+          kill_switch_engaged: !!(options.isHalted?.() || options.killSwitchPath && existsSync(options.killSwitchPath)),
           replay_protection: replayProtection,
           auth_required: requireAuth,
           auth_methods: {
@@ -3990,6 +3993,7 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
           now: options.now,
           signer: options.signer,
           killSwitchPath: options.killSwitchPath,
+          killSwitchEngaged: options.isHalted?.() ?? false,
           replayProtection,
           revocationListPath: options.revocationListPath,
           warrantTtlSeconds: options.warrantTtlSeconds,
@@ -4054,6 +4058,7 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
           broker: options.broker,
           now: options.now,
           killSwitchPath: options.killSwitchPath,
+          killSwitchEngaged: options.isHalted?.() ?? false,
           replayProtection,
           revocationListPath: options.revocationListPath,
           warrantTtlSeconds: options.warrantTtlSeconds,
@@ -4148,7 +4153,7 @@ export function createExecutionControlRuntimeServer(options: ExecutionControlRun
           reason_codes: reasonCodes,
           ledger_ok: readVerification().ok,
           signing_key_id: options.signer?.key_id ?? "ephemeral-dev",
-          kill_switch_engaged: !!(options.killSwitchPath && existsSync(options.killSwitchPath)),
+          kill_switch_engaged: !!(options.isHalted?.() || options.killSwitchPath && existsSync(options.killSwitchPath)),
           replay_protection: replayProtection,
           // Live in-process counters since this process started (latency histogram,
           // warrant/append failures, replay refusals) — complements the cumulative
