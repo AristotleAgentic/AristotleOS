@@ -64,7 +64,9 @@ if (!process.env.WEBSITE_BASE_URL) {
 await check("home route", async () => {
   const res = await get("/");
   assert(res.status === 200, `expected 200, got ${res.status}`);
-  assert((await res.text()).includes("Seeking human good in agentic AI"), "missing homepage marker");
+  const html = await res.text();
+  assert(html.includes("Keep authority") && html.includes("We built AristotleOS"), "missing governance homepage positioning");
+  assert(html.includes('id="scenario-refuse"') && html.includes('id="scenario-escalate"'), "missing decision explorer scenarios");
 });
 
 await check("montana route", async () => {
@@ -173,7 +175,7 @@ await check("privacy route", async () => {
 await check("github redirect", async () => {
   const res = await get("/github");
   assert(res.status === 302, `expected 302, got ${res.status}`);
-  assert(res.headers.get("location") === "https://github.com/AristotleAgentic/AristotleOS/tree/harden/production-contracts/extracted", "bad GitHub redirect target");
+  assert(res.headers.get("location") === "https://github.com/AristotleAgentic/AristotleOS/tree/main/extracted", "bad GitHub redirect target");
 });
 
 await check("ui prototype route", async () => {
