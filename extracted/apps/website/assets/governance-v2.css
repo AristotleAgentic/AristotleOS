@@ -2,3 +2,6 @@
 
 @media(min-width:761px){.hero-copy{padding:65px 0 75px}h1{font-size:clamp(52px,5.2vw,80px);margin-bottom:26px}.hero .lede{font-size:19px}.hero{min-height:700px}}
 @media(prefers-reduced-motion:no-preference){.hero-copy{animation:arrive .8s ease-out both}.hero-art{animation:resolve-art 1.2s ease-out both}@keyframes arrive{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}@keyframes resolve-art{from{opacity:.4}to{opacity:1}}}
+
+/* Classical wordmark: one-color geometry with a restrained gold accent. */
+.site-header .brand{gap:12px;letter-spacing:0}.site-header .brand svg{width:36px;height:44px;color:#c5a56a;flex-shrink:0}.site-header .brand .brand-name{font:700 25px/1 Georgia,serif;letter-spacing:-.7px;color:#f4f5f7}.brand-name small{display:block;margin-top:7px;font:700 9px/1 Arial,sans-serif;letter-spacing:4px;text-transform:uppercase;color:#c5a56a}@media(max-width:380px){.site-header .brand .brand-name{font-size:22px}.site-header .brand svg{width:30px}}
